@@ -1,0 +1,18 @@
+# Playground PHP files — ignore everything in src/ EXCEPT the starter
+# files committed as templates / reference for new scripts.
+src/*
+!src/index.php
+!src/phpinfo.php
+!src/php-scripts/
+src/php-scripts/*
+!src/php-scripts/test-mail.php
+!src/php-scripts/test-db.php
+
+# MySQL data files — ignore the directory entirely. MySQL refuses to
+# initialize into a non-empty datadir, so we cannot keep a .gitkeep here;
+# recreate the directory with `mkdir -p dbdata` after cloning.
+dbdata/
+
+# Mailpit DB — keep the directory placeholder, ignore contents
+mailpitdata/*
+!mailpitdata/.gitkeep

@@ -1,0 +1,10 @@
+ErrorDocument 404 /404.php
+
+# Don't expose .env, lib.php, or partial includes via direct URL
+<FilesMatch "^(_header|_footer|lib)\.php$">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

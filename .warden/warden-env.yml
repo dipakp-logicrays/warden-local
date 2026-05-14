@@ -1,0 +1,105 @@
+services:
+  php-fpm:
+    # Make the project's hostnames resolvable from inside the container,
+    # so PHP code can hit its own site over HTTPS via Traefik
+    # (e.g. file_get_contents('https://local.test/...')).
+    extra_hosts:
+      - ${TRAEFIK_DOMAIN}:${TRAEFIK_ADDRESS:-0.0.0.0}
+      - app.${TRAEFIK_DOMAIN}:${TRAEFIK_ADDRESS:-0.0.0.0}
+      - status.${TRAEFIK_DOMAIN}:${TRAEFIK_ADDRESS:-0.0.0.0}
+    environment:
+      - COMPOSER_MEMORY_LIMIT=-1
+      - COMPOSER_PROCESS_TIMEOUT=3600
+    volumes:
+      # Mount ONLY ./src — nginx mounts the same thing at /var/www/html
+      # (via WARDEN_WEB_ROOT=/src), so SCRIPT_FILENAME sent over FastCGI
+      # resolves in both containers. Mounting the project root here
+      # instead causes every .php request to 404.
+      - ./src:/var/www/html:cached
+      - ./.warden/php/zz-config.ini:/etc/php.d/zz-config.ini
+      - ./.warden/php/10-opcache.ini:/etc/php.d/10-opcache.ini
+      - ./.warden/php-fpm/www.conf:/etc/php-fpm.d/www.conf
+  # php-debug:
+  #   volumes:
+  #     - ./.warden/php/zz-config.ini:/etc/php.d/zz-config.ini
+  nginx:
+    labels:
+      # Single-line + quoted on purpose: a YAML folded scalar leaves a
+      # stray space after `=` that Traefik silently drops as malformed,
+      # producing a Traefik 404 for every host on this project.
+      - "traefik.http.routers.${WARDEN_ENV_NAME}-nginx.rule=HostRegexp(`{subdomain:.+}.${TRAEFIK_DOMAIN}`) || Host(`${TRAEFIK_DOMAIN}`)"
+    volumes:
+      # Adds `autoindex on;` inside a location block (server scope
+      # already declares autoindex in the wordpress template) plus
+      # `client_max_body_size 100M;`.
+      - ./.warden/nginx/custom.conf:/etc/nginx/default.d/custom.conf
+  db:
+    volumes:
+      # Persist MySQL data on the host so `warden env down` doesn't drop it.
+      - ${DB_DATA_PATH:-./dbdata}:/var/lib/mysql
+      # First-boot GRANT for the wordpress user (only runs when dbdata/
+      # is empty — see .warden/db/init.sql).
+      - ./.warden/db/init.sql:/docker-entrypoint-initdb.d/01-grants.sql:ro
+
+  mailpit:
+    # Catches every email PHP sends (sendmail_path in zz-config.ini
+    # points at mailpit:1025) and serves the inbox at
+    # https://mailpit.local.test.
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025" # Web interface
+      - "1025:1025" # SMTP server
+    environment:
+      - MP_DATABASE=/data/mailpit.db
+      - MP_SMTP_AUTH_ACCEPT_ANY=1
+      - MP_SMTP_AUTH_ALLOW_INSECURE=1
+      - MP_MAX=500000
+    healthcheck:
+      test: /mailpit readyz
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - ${MAILPIT_DATA_PATH:-./mailpitdata}:/data
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${WARDEN_ENV_NAME}-mailpit.tls=true
+      - traefik.http.routers.${WARDEN_ENV_NAME}-mailpit.rule=Host(`mailpit.${TRAEFIK_DOMAIN}`)||Host(`mail.${TRAEFIK_DOMAIN}`)
+      - traefik.http.services.${WARDEN_ENV_NAME}-mailpit.loadbalancer.server.port=8025
+    restart: ${WARDEN_RESTART_POLICY:-always}
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    ports:
+      - "9000:9000"
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.portainer.tls=true
+      - traefik.http.routers.portainer.rule=Host(`portainer.${WARDEN_SERVICE_DOMAIN:-den.test}`)||Host(`portainer.warden.test`)
+      - traefik.http.services.portainer.loadbalancer.server.port=9000
+    restart: ${WARDEN_RESTART_POLICY:-always}
+
+  status:
+    # Per-project dashboard at https://status.local.test
+    # (containers, volumes, networks, env, activity).
+    build:
+      context: ./.warden/status
+      dockerfile: Dockerfile
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./.warden/status:/var/www/html:cached
+      - ./.env:/host/.env:ro
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${WARDEN_ENV_NAME}-status.tls=true
+      - traefik.http.routers.${WARDEN_ENV_NAME}-status.rule=Host(`status.${TRAEFIK_DOMAIN}`)
+      - traefik.http.services.${WARDEN_ENV_NAME}-status.loadbalancer.server.port=80
+    restart: ${WARDEN_RESTART_POLICY:-always}
+
+volumes:
+  portainer_data:

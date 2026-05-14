@@ -1,0 +1,21 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_size = 4
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Markdown trailing spaces can be a deliberate hard line-break.
+[*.md]
+trim_trailing_whitespace = false
+
+# Compose / YAML / JSON conventionally use 2-space indent.
+[*.{yml,yaml,json}]
+indent_size = 2
+
+# Makefiles must use literal tabs.
+[Makefile]
+indent_style = tab
